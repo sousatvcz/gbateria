@@ -1,0 +1,84 @@
+// CONFIGURAÇÃO: Nome exato da aba na sua planilhagetDataRange
+var NOME_DA_ABA = "página 01"; 
+
+function doGet() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(NOME_DA_ABA);
+  
+  // Caso a aba não seja encontrada pelo nome, ele pega a primeira aba para não dar erro
+  if (!sheet) {
+    sheet = ss.getSheets()[0];
+  }
+  
+  var rows = sheet.getDataRange().getValues();
+  var header = rows.shift(); // Remove a primeira linha (cabeçalho)
+  
+  var data = rows.map(function(row) {
+    var obj = {};
+    header.forEach(function(key, i) {
+      // Lógica para a Coluna N (historico_testes): Transforma o texto de volta em uma lista
+      if (key === "historico_testes" && row[i]) {
+        obj[key] = String(row[i]).split(' | ');
+      } else {
+        obj[key] = row[i];
+      }
+    });
+    return obj;
+  });
+  
+  return ContentService.createTextOutput(JSON.stringify({status: "success", data: data}))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(NOME_DA_ABA);
+  
+  if (!sheet) {
+    sheet = ss.getSheets()[0];
+  }
+  
+  var payload = JSON.parse(e.postData.contents);
+  var records = payload.records;
+  
+  // Limpa a planilha para sobrescrever com os dados atualizados
+  sheet.clearContents();
+  
+  // Cabeçalhos (A até N)
+  // M = contagem_testes | N = historico_testes
+  var headers = [
+    "id", "tecnico", "local", "quantidade", "tensao", "modelo", 
+    "data_instalacao", "vencimento_garantia", "data_teste", 
+    "data_instalacao_original", "status_registro", "data_substituicao", 
+    "contagem_testes", "historico_testes"
+  ];
+  sheet.appendRow(headers);
+  
+  records.forEach(function(r) {
+    // Transforma a lista de datas em um texto único separado por " | " para caber na célula N
+    var historicoTexto = (r.historico_testes && Array.isArray(r.historico_testes)) 
+                         ? r.historico_testes.join(' | ') 
+                         : "";
+    
+    var row = [
+      r.id, 
+      r.tecnico, 
+      r.local, 
+      r.quantidade, 
+      r.tensao, 
+      r.modelo, 
+      r.data_instalacao, 
+      r.vencimento_garantia, 
+      r.data_teste, 
+      r.data_instalacao_original, 
+      r.status_registro, 
+      r.data_substituicao,
+      r.contagem_testes || 0, // Coluna M
+      historicoTexto          // Coluna N
+    ];
+    sheet.appendRow(row);
+  });
+  
+  return ContentService.createTextOutput(JSON.stringify({status: "success"}))
+    .setMimeType(ContentService.MimeType.JSON);
+}

@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gestor de Baterias — App</title>
+<link rel="manifest" href="manifest.json">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--text:#111;--accent:#0ea5a0;--muted:#666;--summary-bg:#fff}
+body.dark{background:#0f1720;color:#e6eef6;--card:#1e293b;--text:#e6eef6;--muted:#94a3b8;--summary-bg:transparent}
+body{font-family:Inter,Arial,Helvetica,sans-serif;margin:0;background:var(--bg);color:var(--text)}
+.wrap{max-width:980px;margin:18px auto;padding:18px}
+.card{background:var(--card);padding:14px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,0.06);margin-bottom:12px}
+/* GRID */
+.main-content-grid{
+    display:grid;
+    grid-template-columns: 1fr 320px; 
+    gap:16px;
+    margin-bottom: 16px; 
+}
+.form-area, .summary-area { margin-bottom: 0; }
+@media(max-width: 768px){ .main-content-grid{ grid-template-columns: 1fr; } }
+
+input,select,button,textarea{
+    width:100%;
+    padding:8px;
+    margin-top:6px;
+    border-radius:8px;
+    border:1px solid #ddd;
+    background:transparent;
+    color:var(--text); 
+    box-sizing:border-box
+}
+/* CORREÇÃO CRÍTICA PARA DARK MODE */
+body.dark input, 
+body.dark textarea,
+body.dark select {
+    background: var(--card); /* Fundo escuro visível */
+    color: var(--text); /* Texto claro */
+    border: 1px solid #334155; /* Borda mais visível */
+}
+
+button{background:var(--accent);color:#fff;border:none;cursor:pointer}
+button:disabled{background:#ccc;cursor:not-allowed}
+.small{font-size:13px;color:var(--muted)}
+
+/* Lista */
+.list{
+    margin-top:12px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 12px;
+}
+.item{
+    position:relative;
+    display:flex;
+    flex-direction: column; 
+    justify-content:space-between;
+    padding:10px;
+    border-radius:8px;
+    border:1px solid #eee;
+    background:var(--card);
+    min-height: 120px; 
+}
+.item .info {
+    flex: 1;
+    display: flex;
+    flex-direction: column; 
+    gap: 4px; 
+    font-size: 14px;
+    padding-right: 45px; 
+}
+.item.ok{border-left:6px solid #10b981} 
+.item.warn{border-left:6px solid #f59e0b} 
+.item.danger{border-left:6px solid #ef4444;animation:pulse 1s infinite} 
+.item.desativado{border-left:6px solid #888; opacity: 0.7; } 
+
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,0.6)}70%{box-shadow:0 0 0 12px rgba(239,68,68,0)}100%{box-shadow:0 0 0 0 rgba(239,68,68,0)}}
+
+/* MENU DE OPÇÕES NO TOPO DIREITO */
+.menu-btn{
+    background:transparent;
+    border:none;
+    color:var(--muted);
+    font-size:24px; 
+    padding:0;
+    width: 36px;
+    height: 36px;
+    cursor:pointer; 
+    position:absolute; 
+    right: 8px; 
+    top: 8px; 
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    z-index: 5;
+}
+.menu-btn:hover { background: rgba(0,0,0,0.05); }
+body.dark .menu-btn:hover { background: rgba(255,255,255,0.1); }
+
+.dropdown{
+    position:absolute;
+    right: 8px;
+    top: 45px; 
+    background:var(--card);
+    border:1px solid #ddd;
+    padding:6px;
+    border-radius:8px;
+    box-shadow:0 8px 24px rgba(0,0,0,0.12); 
+    display:none;
+    z-index:100;
+    min-width: 170px;
+}
+.dropdown button{
+    display:block;
+    padding:8px 12px;
+    border:none;
+    background:transparent;
+    text-align:left;
+    color:var(--text);
+    cursor:pointer;
+    width:100%;
+    font-size: 14px;
+}
+.dropdown button:hover { background: rgba(0,0,0,0.04); }
+
+.login-card{max-width:420px;margin:20px auto;padding:14px}
+.hidden{display:none}
+.footer{font-size:12px;color:var(--muted);margin-top:10px}
+.settings-admin{margin-top:12px;padding:10px;border-radius:8px;background:#f8fafb}
+body.dark .settings-admin{background:#0f172a;}
+.summary-item{background:var(--summary-bg);padding:8px;border-radius:6px;border:1px solid #eee}
+body.dark .summary-item{border:1px solid #334155}
+
+/* Loading overlay */
+#loadingOverlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);color:#fff;display:none;align-items:center;justify-content:center;font-size:20px;z-index:999;}
+</style>
+</head>
+<body>
+
+<div id="loadingOverlay">Processando...</div>
+
+<audio id="alerta" preload="auto">
+  <source src="https://actions.google.com/sounds/v1/alarms/beep_short.mp3" type="audio/mpeg">
+</audio>
+
+<div id="loginBox" class="card login-card">
+  <h1 style="text-align:center; color:var(--accent); margin-bottom:0;">Gestor de Baterias</h1>
+  <p style="text-align:center; margin-top:5px; margin-bottom:15px;" class="small">Sistema de Monitoramento</p>
+  
+  <h2 style="margin-top:0;">Entrar</h2>
+  <input id="username" placeholder="Usuário" onkeydown="if(event.key === 'Enter') el('password').focus()">
+  <input id="password" type="password" placeholder="Senha" onkeydown="if(event.key === 'Enter') doLogin()">
+  <div style="display:flex;gap:8px;margin-top:8px">
+    <button onclick="doLogin()">Entrar</button>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <div class="wrap">
+    <header style="display:flex;justify-content:space-between;align-items:center">
+      <h1>Gestor de Baterias</h1>
+      <div style="display:flex;gap:8px;align-items:center">
+        <div id="profileInfo" class="small"></div>
+        <button id="toggleDark">🌙</button>
+      </div>
+    </header>
+
+    <div class="main-content-grid">
+        <div class="card form-area">
+          <h3>Formulário de Bateria</h3>
+          <input type="hidden" id="recordId">
+          <input type="hidden" id="dataInstalacaoOriginal"> 
+          <label>Técnico</label><input id="tecnico">
+          <label>Local</label><input id="local">
+          <label>Quantidade</label><input id="quantidade" type="number" value="1" min="1">
+          <label>Tensão</label><select id="tensao"><option>12V</option><option>24V</option><option>48V</option></select>
+          <label>Modelo</label><input id="modelo">
+          
+          <label>Data Instalação</label><input id="data_instalacao" type="date">
+          <label>Data da Garantia</label><input id="vencimento_garantia" type="date">
+          <label>Data de Teste</label><input id="data_teste" type="date">
+          
+          <div id="originalWarrantyDisplay" style="margin-top: 5px; margin-bottom: 5px; padding-left: 8px; border-left: 4px solid #0ea5a0; background: #f0f8f8;" class="small hidden">
+              Instalação Original: <strong id="originalWarrantyValue">N/A</strong>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button id="btnSave">Salvar Localmente</button>
+            <button id="btnUpdateOnly" class="hidden" style="background:#0ea5a0">💾 Salvar Edição</button>
+            <button id="btnRenew" class="hidden" style="background:#8b5cf6">🔄 Renovar Bateria</button>
+            <button id="btnCancelEdit" class="hidden" style="background:#888; flex-grow: 1;">Cancelar</button>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+              <button id="btnSyncUp" style="background:#059669">☁️ Enviar p/ Nuvem</button>
+              <button id="btnSyncDown" style="background:#0891b2">☁️ Baixar da Nuvem</button>
+          </div>
+          <div id="adminOnlyFeatures" class="hidden"> 
+             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                <button id="btnExportPdf" style="background:#111; font-size:12px; padding:6px">PDF Detalhado</button>
+             </div>
+             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+                <button id="btnExportJson" style="background:#222; font-size:12px; padding:6px">💾 Exportar JSON</button> 
+                <input type="file" id="importFileInput" accept=".json" style="display:none;">
+                <button id="btnImportJson" style="background:#555; font-size:12px; padding:6px">📥 Importar JSON</button> 
+             </div>
+          </div>
+          <div id="adminSettings" class="settings-admin hidden">
+            <h4>Configurações Admin</h4>
+            <label>URL da Planilha Google (Apps Script)</label>
+            <input id="gsheetUrl" placeholder="URL da Planilha">
+            <button id="saveCloudConfig" style="margin-top:4px; background:#444">Salvar URL</button>
+            <hr style="margin:12px 0; border:0; border-top:1px solid #ddd">
+            <label>Números WhatsApp (DDI+DDD+numero)</label>
+            <textarea id="waNumbers" rows="2" placeholder="5511..."></textarea>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button id="saveWASettings">Salvar WhatsApp</button>
+              <button id="clearWASent" style="background:#e11">Reset avisos</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="summary-area">
+          <div class="card">
+            <div style="display:flex;flex-direction:column;gap:12px">
+              <div>
+                <div class="small">Resumo Geral</div>
+                <div style="display:flex;gap:8px;margin-top:8px; flex-wrap:wrap;">
+                  <div class="summary-item"><div class="small">Total (Ativas)</div><div id="totalCount">0</div></div>
+                  <div class="summary-item"><div class="small" style="color:#ef4444">Trocar (4 anos)</div><div id="replaceCount">0</div></div>
+                  <div class="summary-item"><div class="small" style="color:#f59e0b">S/ Garantia</div><div id="noWarrantyCount">0</div></div>
+                </div>
+              </div>
+                <h4>Status de Vida Útil</h4>
+              <canvas id="chart" width="300" height="140"></canvas>
+            </div>
+          </div>
+        </div>
+    </div>
+    
+    <div class="list-area card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <h4>Lista de Baterias</h4>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <input id="search" placeholder="Pesquisar..." oninput="render()" style="max-width:150px">
+                <select id="filter" onchange="render()" style="max-width:140px">
+                    <option value="all">Todos (Ativos)</option>
+                    <option value="replace">Troca (4a)</option>
+                    <option value="warranty_off">S/ Garantia (2a)</option>
+                    <option value="ok">Em Garantia</option>
+                    <option value="solar">Painel Solar</option>
+                    <option value="desativado">Arquivados / Desativados</option>
+                </select>
+            </div>
+        </div>
+        <div id="list" class="list"></div>
+    </div>
+    <div class="footer">Sincronização Cloud via Google Apps Script.</div>
+  </div>
+</div>
+
+<script>
+const STORAGE_WA_SETTINGS = 'wa_settings_v1', STORAGE_CLOUD_URL = 'cloud_url_v1';
+const ANOS_GARANTIA = 2, ANOS_TROCA = 4, SOLAR_KEYWORDS = ['solar', 'mppt']; 
+
+let records = JSON.parse(localStorage.getItem('battery_records')||'[]'), currentUser = null; 
+const users = [{ username: 'admin', password: '1234', role: 'admin' }, { username: 'user', password: '1234', role: 'user' }, { username: 'operador', password: '1234', role: 'user' }];
+const alerta = document.getElementById('alerta'), loading = document.getElementById('loadingOverlay');
+const el = id => document.getElementById(id);
+
+function notify(title, body) {
+  if (!("Notification" in window)) return;
+  if (Notification.permission === "granted") {
+    new Notification(title, { body: body, icon: 'https://cdn-icons-png.flaticon.com/512/1083/1083162.png' });
+  }
+}
+
+function saveLocal(){ localStorage.setItem('battery_records', JSON.stringify(records)); }
+function escapeHtml(s){ if(!s) return ''; return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function formatarDataBR(dataStr){ if(!dataStr) return 'N/A'; const limpaData = String(dataStr).split('T')[0]; const partes = limpaData.split('-'); if(partes.length !== 3) return limpaData; return `${partes[2]}/${partes[1]}/${partes[0]}`; }
+function createDateFromYMD(dateStr) { if (!dateStr || typeof dateStr !== 'string') return null; const cleanedDateStr = dateStr.split('T')[0]; if (!cleanedDateStr.match(/^\d{4}-\d{2}-\d{2}$/)) return null; const d = new Date(cleanedDateStr + 'T00:00:00'); return isNaN(d.getTime()) ? null : d; }
+function calcularDataFutura(dataInicioStr, anosParaAdicionar){ if(!dataInicioStr) return 'N/A'; const d = createDateFromYMD(dataInicioStr); if (!d) return 'Data Inválida'; d.setFullYear(d.getFullYear() + anosParaAdicionar); return d.toLocaleDateString('pt-BR'); }
+
+function calcularDiasRestantes(dataInicioStr, anosPrazo){
+    if(!dataInicioStr) return null;
+    const inicio = createDateFromYMD(dataInicioStr);
+    if (!inicio) return null;
+    const validadeFinal = new Date(inicio);
+    validadeFinal.setFullYear(inicio.getFullYear() + anosPrazo);
+    const hoje = createDateFromYMD(new Date().toISOString().split('T')[0]);
+    if (!hoje) return null;
+    const diffMs = validadeFinal.getTime() - hoje.getTime();
+    return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+}
+
+function getBaseDateForLifeCycle(record) { return record.data_instalacao_original || record.data_instalacao; }
+
+function classifyRecord(rec){
+    if(rec.status_registro === 'substituido' || rec.status_registro === 'desativado') return rec.status_registro;
+    const dataBase = rec.vencimento_garantia || getBaseDateForLifeCycle(rec);
+    const dTroca = calcularDiasRestantes(dataBase, ANOS_TROCA);
+    const dGar = calcularDiasRestantes(dataBase, ANOS_GARANTIA);
+    if(dTroca !== null && dTroca < 0) return 'danger';
+    if((dGar !== null && dGar < 0) || (dTroca !== null && dTroca <= 30)) return 'warn';
+    return 'ok';
+}
+
+function doLogin(){
+  const u = el('username').value.trim(), p = el('password').value.trim();
+  const user = users.find(x=>x.username===u && x.password===p);
+  if(!user){ alert('Usuário ou senha inválidos'); return; }
+  currentUser = { username: user.username, role: user.role };
+  el('loginBox').style.display='none'; el('app').classList.remove('hidden');
+  el('profileInfo').textContent = `${currentUser.username.toUpperCase()} (${currentUser.role})`;
+  alerta.play().then(() => { alerta.pause(); alerta.currentTime = 0; }).catch(e => console.log("Audio unlock error"));
+  if(currentUser.role === 'admin'){ el('adminSettings').classList.remove('hidden'); el('adminOnlyFeatures').classList.remove('hidden'); loadSettingsToUI(); } else { el('adminSettings').classList.add('hidden'); el('adminOnlyFeatures').classList.add('hidden'); }
+  if ("Notification" in window) { Notification.requestPermission(); }
+  bindEvents(); syncFromCloud();
+}
+
+function bindEvents(){
+  el('btnSave').onclick = onSave;
+  el('btnUpdateOnly').onclick = onUpdateOnly;
+  el('btnRenew').onclick = onRenew;
+  el('btnSyncUp').onclick = syncToCloud; el('btnSyncDown').onclick = syncFromCloud;
+  if(currentUser.role === 'admin'){ el('saveCloudConfig').onclick = saveCloudConfig; el('btnExportPdf').onclick = exportPDF; el('btnExportJson').onclick = exportJsonBackup; el('btnImportJson').onclick = () => el('importFileInput').click(); el('importFileInput').onchange = handleImportJson; el('saveWASettings').onclick = saveWASettingsFromUI; el('clearWASent').onclick = ()=>{ localStorage.removeItem('avisadosHoje'); alert('Avisos diários resetados'); }; }
+  el('btnCancelEdit').onclick = clearForm; 
+  el('toggleDark').onclick = ()=>{ document.body.classList.toggle('dark'); localStorage.setItem('app_theme', document.body.classList.contains('dark') ? 'dark' : 'light'); drawChart(); };
+  document.addEventListener('click', (e) => { if (!e.target.closest('.item .menu-btn') && !e.target.closest('.dropdown')) { document.querySelectorAll('.dropdown').forEach(d => d.style.display = 'none'); } });
+  setInterval(render, 60*1000);
+}
+
+function getCloudURL(){ return localStorage.getItem(STORAGE_CLOUD_URL) || ''; }
+function saveCloudConfig(){ const url = el('gsheetUrl').value.trim(); if(!url.startsWith('https://script.google.com/')){ alert('URL inválida'); return; } localStorage.setItem(STORAGE_CLOUD_URL, url); alert('URL salva'); }
+
+async function syncToCloud(event){ 
+    const url = getCloudURL(); if(!url) { alert('URL não configurada'); return false; }
+    if(event && event.target && event.target.id === 'btnSyncUp' && !confirm('Sobrescrever nuvem?')) return false;
+    loading.style.display = 'flex';
+    try {
+        const payload = { records: records.filter(r => r.id) };
+        const resp = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
+        const json = await resp.json();
+        if (json.status === 'success') { if (event && event.target && event.target.id === 'btnSyncUp') alert('Sincronizado'); return true; }
+        return false;
+    } catch(e) { return false; } finally { loading.style.display = 'none'; }
+}
+
+async function syncFromCloud(event){ 
+    const url = getCloudURL(); if(!url) return false;
+    if(event && event.target && event.target.id === 'btnSyncDown' && !confirm('Substituir local?')) return false;
+    loading.style.display = 'flex';
+    try {
+        const resp = await fetch(url); const json = await resp.json();
+        if (json.status === 'success' && Array.isArray(json.data)) { records = json.data; saveLocal(); render(); return true; }
+        return false;
+    } catch(e) { return false; } finally { loading.style.display = 'none'; }
+}
+
+function clearForm(){ 
+    ['tecnico','local','quantidade','modelo','data_instalacao','vencimento_garantia','data_teste','recordId', 'dataInstalacaoOriginal'].forEach(id=>el(id).value=''); 
+    el('tensao').value='12V'; el('quantidade').value=1; 
+    el('btnSave').classList.remove('hidden');
+    el('btnUpdateOnly').classList.add('hidden');
+    el('btnRenew').classList.add('hidden');
+    el('btnCancelEdit').classList.add('hidden'); 
+    el('originalWarrantyDisplay').classList.add('hidden'); 
+}
+
+function archiveRecord(id){
+  if(currentUser.role !== 'admin' && currentUser.role !== 'user'){ alert('Sem permissão'); return; }
+  if(!confirm('Desativar torre?')) return;
+  const r = records.find(x=> String(x.id) === String(id)); if(!r) return;
+  r.status_registro = 'desativado'; saveLocal(); render(); syncToCloud(); 
+}
+
+async function onSave(){
+  if(currentUser.role !== 'admin' && currentUser.role !== 'user'){ alert('Sem permissão'); return; }
+  const dataInst = el('data_instalacao').value.trim();
+  const dataTeste = el('data_teste').value.trim();
+  if (!el('local').value.trim() || !el('modelo').value.trim() || !dataInst) { alert('Campos obrigatórios'); return; }
+  let recordToSave = { id: Date.now().toString(), tecnico: el('tecnico').value.trim(), local: el('local').value.trim(), quantidade: Number(el('quantidade').value) || 1, tensao: el('tensao').value, modelo: el('modelo').value.trim(), data_instalacao: dataInst, vencimento_garantia: el('vencimento_garantia').value, data_teste: dataTeste, data_instalacao_original: dataInst, status_registro: 'ativo', contagem_testes: dataTeste ? 1 : 0 };
+  records.unshift(recordToSave); saveLocal(); clearForm(); render(); await syncToCloud();
+}
+
+async function onUpdateOnly(){
+  const id = el('recordId').value;
+  const idx = records.findIndex(x => String(x.id) === String(id));
+  if(idx === -1) { alert('Erro ao salvar edição: Registro não encontrado.'); return; }
+  const novaDataTeste = el('data_teste').value;
+  if (novaDataTeste && novaDataTeste !== records[idx].data_teste) { records[idx].contagem_testes = (Number(records[idx].contagem_testes) || 0) + 1; }
+  records[idx].tecnico = el('tecnico').value.trim(); records[idx].local = el('local').value.trim(); records[idx].quantidade = Number(el('quantidade').value); records[idx].tensao = el('tensao').value; records[idx].modelo = el('modelo').value.trim(); records[idx].data_instalacao = el('data_instalacao').value; records[idx].vencimento_garantia = el('vencimento_garantia').value; records[idx].data_teste = novaDataTeste;
+  saveLocal(); clearForm(); render(); await syncToCloud(); alert('Alterações salvas!');
+}
+
+async function onRenew(){
+  const id = el('recordId').value; if(!confirm('Deseja RENOVAR esta bateria? O registro antigo será arquivado e um novo será criado.')) return;
+  const R_old = records.find(x => String(x.id) === String(id)); if (!R_old) return;
+  R_old.status_registro = 'substituido'; R_old.data_substituicao = new Date().toISOString().split('T')[0];
+  const dataInst = el('data_instalacao').value; const dataTeste = el('data_teste').value;
+  const R_new = { id: Date.now().toString(), tecnico: el('tecnico').value.trim(), local: el('local').value.trim(), quantidade: Number(el('quantidade').value), tensao: el('tensao').value, modelo: el('modelo').value.trim(), data_instalacao: dataInst, vencimento_garantia: el('vencimento_garantia').value, data_teste: dataTeste, data_instalacao_original: dataInst, status_registro: 'ativo', contagem_testes: dataTeste ? 1 : 0 };
+  records.unshift(R_new); saveLocal(); clearForm(); render(); await syncToCloud(); alert('Bateria Renovada com sucesso!');
+}
+
+function safeDateValue(dateStr) { if (!dateStr) return ""; return String(dateStr).includes('T') ? String(dateStr).split('T')[0] : String(dateStr); }
+
+function editRecord(id){ 
+    const r = records.find(x => String(x.id) === String(id)); if(!r) return; 
+    el('recordId').value = r.id; el('btnSave').classList.add('hidden'); el('btnUpdateOnly').classList.remove('hidden'); el('btnRenew').classList.remove('hidden'); el('btnCancelEdit').classList.remove('hidden'); 
+    el('tecnico').value = r.tecnico || ''; el('local').value = r.local || ''; el('quantidade').value = r.quantidade || 1; el('tensao').value = r.tensao || '12V'; el('modelo').value = r.modelo || ''; el('data_instalacao').value = safeDateValue(r.data_instalacao); el('vencimento_garantia').value = safeDateValue(r.vencimento_garantia); el('data_teste').value = safeDateValue(r.data_teste);
+    const orig = r.data_instalacao_original || r.data_instalacao; el('dataInstalacaoOriginal').value = orig; el('originalWarrantyValue').textContent = formatarDataBR(orig); el('originalWarrantyDisplay').classList.remove('hidden'); window.scrollTo({top: 0, behavior: 'smooth'});
+}
+
+function deleteRecord(id){ if(currentUser.role !== 'admin'){ alert('Apenas admin'); return; } if(!confirm('Excluir?')) return; records = records.filter(x=> String(x.id) !== String(id)); saveLocal(); render(); syncToCloud(); }
+
+function render(){
+  const list = el('list'), q = (el('search').value||'').toLowerCase(), filter = el('filter').value;
+  list.innerHTML = ''; let total=0, replaceNeeded=0, warrantyOff=0;
+  let itemsInDanger = [];
+
+  let visible = records.filter(r=>{
+    const status = classifyRecord(r), localLower = (r.local || '').toLowerCase(), modeloLower = (r.modelo || '').toLowerCase();
+    if(status !== 'substituido' && status !== 'desativado'){ 
+        total += Number(r.quantidade||1); 
+        if(status==='danger') { replaceNeeded += Number(r.quantidade||1); itemsInDanger.push(r); }
+        if(status==='warn') warrantyOff += Number(r.quantidade||1); 
+    }
+    if(q && !(localLower.includes(q) || modeloLower.includes(q) || (r.tecnico||'').toLowerCase().includes(q))) return false;
+    if(filter === 'desativado') return status === 'desativado';
+    if(status === 'substituido' || status === 'desativado') return false; 
+    
+    // --- MODIFICAÇÃO SOLICITADA: BUSCA POR PAINEL SOLAR OU MPPT ---
+    if(filter === 'solar') {
+        return localLower.includes('solar') || modeloLower.includes('solar') || localLower.includes('mppt') || modeloLower.includes('mppt');
+    }
+    // ---------------------------------------------------------------
+
+    if(filter === 'all') return true; 
+    if(filter === 'replace' && status==='danger') return true; 
+    if(filter === 'warranty_off' && status==='warn') return true; 
+    if(filter === 'ok' && status==='ok') return true; 
+    return false;
+  });
+
+  visible.sort((a, b) => { 
+      const stA = classifyRecord(a), stB = classifyRecord(b), order = { 'ok': 1, 'warn': 2, 'danger': 3 }; 
+      if (order[stA] !== order[stB]) return order[stA] - order[stB]; 
+      return (calcularDiasRestantes(a.vencimento_garantia || a.data_instalacao, ANOS_TROCA)||0) - (calcularDiasRestantes(b.vencimento_garantia || b.data_instalacao, ANOS_TROCA)||0); 
+  });
+  
+  visible.forEach(r=>{
+    const baseDate = r.vencimento_garantia || getBaseDateForLifeCycle(r);
+    const dTroca = calcularDiasRestantes(baseDate, ANOS_TROCA);
+    const fTroca = calcularDataFutura(baseDate, ANOS_TROCA);
+    const dGar = calcularDiasRestantes(baseDate, ANOS_GARANTIA);
+    const fGar = calcularDataFutura(baseDate, ANOS_GARANTIA);
+    const status = classifyRecord(r);
+    let txtGarantia = dGar === null ? `Inválida` : (dGar < 0 ? `<span style="color:#f59e0b">Vence: ${fGar} (há ${Math.abs(dGar)} dias)</span>` : `<span style="color:#10b981">Vence: ${fGar} (em ${dGar} dias)</span>`);
+    let txtTroca = dTroca === null ? `Inválida` : (dTroca < 0 ? `<span style="color:#ef4444;font-weight:bold">Prevista: ${fTroca} (há ${Math.abs(dTroca)} dias)</span>` : `<span style="color:var(--muted)">Prevista: ${fTroca} (em ${dTroca} dias)</span>`);
+    const div = document.createElement('div'); div.className = 'item ' + status;
+    div.innerHTML = `<div class="info"><span style="font-weight:700; font-size:15px">${escapeHtml(r.local)}</span><span>Modelo: <strong>${escapeHtml(r.modelo)}</strong></span><span class="small" style="color:var(--muted)">Instalado: ${formatarDataBR(r.data_instalacao)} | ${r.quantidade}un</span>${r.data_teste ? `<span class="small" style="color:var(--accent)">Último Teste: ${formatarDataBR(r.data_teste)} (Total: ${r.contagem_testes || 0})</span>` : ''}<hr style="width:100%;border:0;border-top:1px solid #eee;margin:4px 0"><div style="font-size:13px; display:flex; flex-direction:column; gap:2px"><div>🛡️ Garantia (2a): ${txtGarantia}</div><div>🔄 Troca (4a): ${txtTroca}</div></div></div>`;
+    if (currentUser.username !== 'user') {
+        const menuBtn = document.createElement('button'); menuBtn.className='menu-btn'; menuBtn.innerHTML='⋮';
+        const dropdown = document.createElement('div'); dropdown.className='dropdown';
+        if(currentUser.role === 'admin' || currentUser.role === 'user'){
+          const bEdit = document.createElement('button'); bEdit.textContent='✏️ Editar/Renovar'; bEdit.onclick = ()=>{ editRecord(r.id); dropdown.style.display='none'; }; dropdown.appendChild(bEdit);
+          if (status !== 'desativado' && status !== 'substituido') { const bArch = document.createElement('button'); bArch.textContent='❌ Desativar'; bArch.onclick = ()=>{ archiveRecord(r.id); dropdown.style.display='none'; }; dropdown.appendChild(bArch); }
+          if(currentUser.role === 'admin'){ const bDel = document.createElement('button'); bDel.textContent='🗑 Excluir'; bDel.onclick = ()=>{ if(confirm('Excluir?')) deleteRecord(r.id); dropdown.style.display='none'; }; dropdown.appendChild(bDel); }
+        }
+        const bWA = document.createElement('button'); bWA.textContent='📤 WhatsApp'; bWA.onclick = ()=>{ 
+            const dGarMsg = dGar !== null ? (dGar < 0 ? `Vencida há ${Math.abs(dGar)} dias` : `Vence em ${dGar} dias`) : 'N/A';
+            const dTroMsg = dTroca !== null ? (dTroca < 0 ? `Vencida há ${Math.abs(dTroca)} dias` : `Vence em ${dTroca} dias`) : 'N/A';
+            const subMsg = r.data_substituicao ? `%0ASubstituída em: ${formatarDataBR(r.data_substituicao)}` : '';
+            const msg = `⚠️ *Gestor de Baterias*%0A📍 *Local:* ${r.local}%0A🔋 *Modelo:* ${r.modelo}%0A🛡️ *Garantia (2a):* ${fGar} (${dGarMsg})%0A🔄 *Troca (4a):* ${fTroca} (${dTroMsg})${subMsg}%0A🧪 *Última Data de Teste:* ${formatarDataBR(r.data_teste)}%0A📊 *Contagem de Testes:* ${r.contagem_testes || 0}`;
+            const nums = getWAnumbers(); if(nums.length) nums.forEach(n => window.open(`https://wa.me/${n}?text=${msg}`, '_blank')); else window.open(`https://wa.me/?text=${msg}`, '_blank');
+        }; dropdown.appendChild(bWA);
+        menuBtn.onclick = (ev)=>{ ev.stopPropagation(); document.querySelectorAll('.dropdown').forEach(d=>{ if(d!==dropdown) d.style.display='none'; }); dropdown.style.display = dropdown.style.display === 'block' ? 'none' : 'block'; };
+        div.appendChild(menuBtn); div.appendChild(dropdown);
+    }
+    list.appendChild(div);
+  });
+
+  if(itemsInDanger.length > 0){ 
+      try{ alerta.currentTime=0; alerta.play().catch(e => console.log("Audio play blocked by browser")); let msgPopup = itemsInDanger.map(r => `📍 ${r.local} (${r.modelo}) - Prevista p/ ${calcularDataFutura(r.vencimento_garantia || r.data_instalacao, ANOS_TROCA)}`).join('\n'); notify('🚨 TROCA NECESSÁRIA!', msgPopup); }catch(e){} 
+  }
+  el('totalCount').textContent = total; el('replaceCount').textContent = replaceNeeded; el('noWarrantyCount').textContent = warrantyOff; drawChart(total, replaceNeeded, warrantyOff);
+}
+
+function drawChart(total, replace, warnOff){
+  let ok = total - replace - warnOff;
+  try{ const ctx = el('chart').getContext('2d'); const w=300,h=140; ctx.clearRect(0,0,w,h); const max = Math.max(ok, warnOff, replace, 1), scale=(h-40)/max; ctx.fillStyle='#10b981'; ctx.fillRect(30, h-20 - ok*scale, 40, ok*scale); ctx.fillStyle='#f59e0b'; ctx.fillRect(110, h-20 - warnOff*scale, 40, warnOff*scale); ctx.fillStyle='#ef4444'; ctx.fillRect(190, h-20 - replace*scale, 40, replace*scale); ctx.fillStyle=document.body.classList.contains('dark')?'#fff':'#111'; ctx.font = "11px Inter"; ctx.fillText(`OK (${ok})`,30,h-4); ctx.fillText(`S/Gar. (${warnOff})`,105,h-4); ctx.fillText(`Troca (${replace})`,185,h-4); }catch(e){}
+}
+
+function exportPDF(){ 
+    const { jsPDF } = window.jspdf; const doc = new jsPDF('p', 'mm', 'a4'); let y = 20; doc.setFontSize(16); doc.text('Relatório de Gestão de Baterias', 105, 10, { align: 'center' }); doc.setFontSize(10); doc.text(`Data: ${new Date().toLocaleString('pt-BR')}`, 10, 15); doc.line(10, 16, 200, 16);
+    records.forEach((r, index) => { if(y > 250) { doc.addPage(); y = 20; } const status = classifyRecord(r); const base = r.vencimento_garantia || r.data_instalacao; const fTroca = calcularDataFutura(base, ANOS_TROCA); const fGar = calcularDataFutura(base, ANOS_GARANTIA); doc.setFont(undefined, 'bold'); doc.text(`${index + 1}. ${r.local.toUpperCase()}`, 10, y); let statusPt = ""; if (status === 'ok') { doc.setTextColor(16, 185, 129); statusPt = "STATUS: EM DIA / GARANTIA"; } else if (status === 'warn') { doc.setTextColor(245, 158, 11); statusPt = "STATUS: ATENÇÃO (S/ GARANTIA)"; } else if (status === 'danger') { doc.setTextColor(239, 68, 68); statusPt = "STATUS: TROCA NECESSÁRIA"; } else if (status === 'substituido') { doc.setTextColor(100, 100, 100); statusPt = "STATUS: SUBSTITUÍDA"; } else { doc.setTextColor(100, 100, 100); statusPt = "STATUS: DESATIVADA"; } doc.text(statusPt, 120, y); doc.setTextColor(0, 0, 0); doc.setFont(undefined, 'normal'); y += 5; doc.text(`Técnico: ${r.tecnico || 'N/A'} | Modelo: ${r.modelo} | Tensão: ${r.tensao}`, 10, y); y += 5; doc.text(`Instalação: ${formatarDataBR(r.data_instalacao)} | Garantia Base: ${formatarDataBR(base)}`, 10, y); y += 5; doc.text(`Expira em (2a): ${fGar} | Troca Prevista (4a): ${fTroca}`, 10, y); y += 5; doc.text(`Última Data de Teste: ${formatarDataBR(r.data_teste)} | Total de Testes: ${r.contagem_testes || 0}`, 10, y); if(r.data_substituicao) { y += 5; doc.setTextColor(239, 68, 68); doc.text(`RENOVADA EM: ${formatarDataBR(r.data_substituicao)}`, 10, y); doc.setTextColor(0, 0, 0); } y += 3; doc.setDrawColor(230); doc.line(10, y, 200, y); y += 7; }); doc.save('relatorio_baterias.pdf');
+}
+
+function exportJsonBackup() { const data = JSON.stringify({ records, cloudUrl: getCloudURL() }); const blob = new Blob([data], { type: "application/json" }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'backup.json'; a.click(); }
+function handleImportJson(e) { const reader = new FileReader(); reader.onload = (ev) => { const data = JSON.parse(ev.target.result); if(data.records) records = data.records; saveLocal(); render(); }; reader.readAsText(e.target.files[0]); }
+function getWASaved(){ try{ return JSON.parse(localStorage.getItem(STORAGE_WA_SETTINGS)||'{}'); }catch(e){ return {}; } }
+function saveWASettings(obj){ localStorage.setItem(STORAGE_WA_SETTINGS, JSON.stringify(obj||{})); }
+function getWAnumbers(){ return (getWASaved().numbers || '').split(',').map(x=>x.trim()).filter(Boolean); }
+function loadSettingsToUI(){ el('waNumbers').value = getWASaved().numbers || ''; el('gsheetUrl').value = getCloudURL(); }
+function saveWASettingsFromUI(){ saveWASettings({ numbers: el('waNumbers').value.trim() }); alert('Salvo'); }
+
+document.addEventListener('DOMContentLoaded', ()=>{
+    localStorage.setItem(STORAGE_CLOUD_URL, 'https://script.google.com/macros/s/AKfycbwvMppFa3aVpWqTTGqytKsWbJlcc--JZDuOu8Q2pd0Tjw0WcggEZuadm7rUof0RwcuBDA/exec');
+    if(localStorage.getItem('app_theme')==='dark') document.body.classList.add('dark');
+});
+</script>
+</body>
+</html>
